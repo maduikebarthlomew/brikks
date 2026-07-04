@@ -1,6 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
 import dotenv from 'dotenv';
-import fs from 'fs';
 
 dotenv.config();
 
@@ -22,7 +21,7 @@ async function run() {
     'Mathematics','English Language','Basic Science','Social Studies','Business Studies','Basic Technology','Civic Education','Computer Studies','Agricultural Science','Cultural and Creative Arts'
   ];
 
-  const subjectRows = [];
+  const subjectRows: any[] = [];
 
   for (const name of subjects) {
     const slug = name.toLowerCase().replace(/\s+/g,'-');
@@ -63,7 +62,7 @@ async function run() {
       subject_id: topic.subject.id,
       topic_id: topic.id,
       question_text: qText,
-      options: JSON.stringify(options),
+      options,
       correct_option: correct,
       explanation,
       difficulty,
@@ -74,13 +73,36 @@ async function run() {
   // Batch insert questions
   const chunkSize = 50;
   for (let i = 0; i < questions.length; i += chunkSize) {
-    const chunk = questions.slice(i, i + chunkSize).map(q => ({
-      ...q,
-      options: JSON.parse(q.options)
-    }));
+    const chunk = questions.slice(i, i + chunkSize);
     const { error } = await supabase.from('questions').insert(chunk);
     if (error) console.error('insert questions error', error);
     else console.log(`Inserted questions ${i+1}-${i+chunk.length}`);
+  }
+
+  // Create admin user if ADMIN_EMAIL and ADMIN_PASSWORD are set
+  const adminEmail = process.env.ADMIN_EMAIL;
+  const adminPassword = process.env.ADMIN_PASSWORD;
+  if (adminEmail && adminPassword) {
+    try {
+      console.log('Creating admin user:', adminEmail);
+      // supabase auth admin create
+      // @ts-ignore - admin API may not be typed
+      const { data: adminUser, error: adminErr } = await supabase.auth.admin.createUser({
+        email: adminEmail,
+        password: adminPassword,
+        email_confirm: true
+      } as any);
+      if (adminErr && adminErr.message && !adminErr.message.includes('already exists')) console.error('admin create error', adminErr);
+      else console.log('Admin user created or already exists.');
+
+      // create profile row for admin
+      const { data: profileData, error: profileErr } = await supabase.from('profiles').upsert({ user_id: adminUser?.user?.id, display_name: 'Administrator', xp: 0 }).select();
+      if (profileErr) console.error('profile upsert error', profileErr);
+    } catch (e:any) {
+      console.error('create admin error', e.message || e);
+    }
+  } else {
+    console.log('ADMIN_EMAIL or ADMIN_PASSWORD not set; skipping admin user creation.');
   }
 
   console.log('Seeding complete.');
